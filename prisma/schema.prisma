@@ -1,0 +1,347 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  TEAM_MANAGER
+  ENGINEER
+  DRIVER
+  VIEWER
+}
+
+enum SessionType {
+  PRACTICE
+  QUALIFYING
+  RACE
+}
+
+enum TireCompound {
+  SOFT
+  MEDIUM
+  HARD
+  INTERMEDIATE
+  WET
+}
+
+enum TirePosition {
+  FL // Front Left (AVG)
+  FR // Front Right (AVD)
+  RL // Rear Left (ARG)
+  RR // Rear Right (ARD)
+}
+
+enum TireOrderStatus {
+  PENDING      // Ordre créé, en attente
+  PREPARING    // Mécano a vu, prépare les pneus
+  IN_PROGRESS  // Scan en cours (1/4, 2/4, 3/4)
+  COMPLETED    // 4/4 pneus scannés et montés
+  CANCELLED    // Ordre annulé
+}
+
+enum TireIssueType {
+  WEAR
+  DAMAGE
+  PUNCTURE
+  PRESSURE
+}
+
+enum TireIssueSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  slug      String   @unique
+
+  // Relations
+  teams     Team[]
+  users     User[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tenants")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  firstName String
+  lastName  String
+  role      UserRole @default(VIEWER)
+  isActive  Boolean  @default(true)
+
+  // Relations
+  tenantId       String
+  tenant         Tenant        @relation(fields: [tenantId], references: [id])
+  teamId         String?
+  team           Team?         @relation(fields: [teamId], references: [id])
+
+  // Actions tracking
+  ordersCreated  TireOrder[]   @relation("OrderCreatedBy")
+  mountsConfirmed TireMount[]  @relation("MountConfirmedBy")
+  unmountsConfirmed TireUnmount[] @relation("UnmountConfirmedBy")
+  issuesReported TireIssue[]   @relation("IssueReportedBy")
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Team {
+  id        String   @id @default(uuid())
+  name      String
+
+  // Relations
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  members   User[]
+  vehicles  Vehicle[]
+  tireSets  TireSet[]
+  events    Event[]
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@map("teams")
+}
+
+model Vehicle {
+  id           String   @id @default(uuid())
+  name         String   // Ex: "Ferrari #44"
+  number       String?  // Numéro de course
+  model        String?  // Modèle de voiture
+
+  // Relations
+  teamId       String
+  team         Team       @relation(fields: [teamId], references: [id])
+  sessions     Session[]
+  tireOrders   TireOrder[]
+  tireMounts   TireMount[]
+  tireUnmounts TireUnmount[]
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("vehicles")
+}
+
+model Event {
+  id           String   @id @default(uuid())
+  name         String   // Ex: "GP de Monaco 2024"
+  location     String?
+  startDate    DateTime
+  endDate      DateTime?
+
+  // Relations
+  teamId       String
+  team         Team       @relation(fields: [teamId], references: [id])
+  sessions     Session[]
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("events")
+}
+
+model Session {
+  id           String      @id @default(uuid())
+  sessionType  SessionType
+  startTime    DateTime
+  endTime      DateTime?
+  currentLap   Int         @default(0)
+
+  // Conditions
+  trackTemp    Float?
+  airTemp      Float?
+
+  // Relations
+  vehicleId    String
+  vehicle      Vehicle     @relation(fields: [vehicleId], references: [id])
+  eventId      String?
+  event        Event?      @relation(fields: [eventId], references: [id])
+  tireOrders   TireOrder[]
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("sessions")
+}
+
+model TireSet {
+  id           String       @id @default(uuid())
+  name         String       // Ex: "Train C"
+  compound     TireCompound
+  totalLaps    Int          @default(0)
+  isAvailable  Boolean      @default(true)
+
+  // Relations
+  teamId       String
+  team         Team         @relation(fields: [teamId], references: [id])
+  tires        Tire[]
+  orders       TireOrder[]
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([teamId, name])
+  @@map("tire_sets")
+}
+
+model Tire {
+  id           String   @id @default(uuid())
+  qrCode       String   @unique  // Code QR unique pour scan
+  serialNumber String?  // Numéro de série du fabricant
+  position     TirePosition // Position actuelle ou dernière position
+
+  // Métriques
+  totalLaps    Int      @default(0)
+  currentPressure Float?
+  currentTemp  Float?
+
+  // Relations
+  tireSetId    String
+  tireSet      TireSet      @relation(fields: [tireSetId], references: [id])
+  mounts       TireMount[]
+  unmounts     TireUnmount[]
+  issues       TireIssue[]
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("tires")
+}
+
+model TireOrder {
+  id           String          @id @default(uuid())
+  status       TireOrderStatus @default(PENDING)
+  scheduledLap Int?            // Tour prévu pour le changement
+  notes        String?
+
+  // Scan progress
+  scannedCount Int             @default(0) // 0/4, 1/4, 2/4, 3/4, 4/4
+
+  // Relations
+  teamId       String
+  vehicleId    String
+  vehicle      Vehicle     @relation(fields: [vehicleId], references: [id])
+  tireSetId    String
+  tireSet      TireSet     @relation(fields: [tireSetId], references: [id])
+  sessionId    String?
+  session      Session?    @relation(fields: [sessionId], references: [id])
+
+  createdById  String
+  createdBy    User        @relation("OrderCreatedBy", fields: [createdById], references: [id])
+
+  mounts       TireMount[]
+
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  completedAt  DateTime?
+
+  @@map("tire_orders")
+}
+
+model TireMount {
+  id           String       @id @default(uuid())
+  position     TirePosition
+  pressure     Float?       // Pression au montage
+  temperature  Float?       // Température au montage
+
+  // Relations
+  orderId      String
+  order        TireOrder    @relation(fields: [orderId], references: [id])
+  tireId       String
+  tire         Tire         @relation(fields: [tireId], references: [id])
+  vehicleId    String
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id])
+
+  confirmedById String
+  confirmedBy   User        @relation("MountConfirmedBy", fields: [confirmedById], references: [id])
+
+  // Timestamps
+  mountedAt    DateTime    @default(now())
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("tire_mounts")
+}
+
+model TireUnmount {
+  id           String       @id @default(uuid())
+  position     TirePosition
+
+  // État à la dépose
+  finalPressure Float?
+  finalTemp     Float?
+  wearLevel     Int?        // 0-100%
+  notes         String?
+
+  // Relations
+  tireId       String
+  tire         Tire         @relation(fields: [tireId], references: [id])
+  vehicleId    String
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id])
+
+  confirmedById String
+  confirmedBy   User        @relation("UnmountConfirmedBy", fields: [confirmedById], references: [id])
+
+  // Timestamps
+  unmountedAt  DateTime    @default(now())
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("tire_unmounts")
+}
+
+model TireIssue {
+  id           String            @id @default(uuid())
+  issueType    TireIssueType
+  severity     TireIssueSeverity
+  description  String?
+  resolved     Boolean           @default(false)
+
+  // Relations
+  tireId       String
+  tire         Tire              @relation(fields: [tireId], references: [id])
+
+  reportedById String
+  reportedBy   User              @relation("IssueReportedBy", fields: [reportedById], references: [id])
+
+  // Timestamps
+  reportedAt   DateTime          @default(now())
+  resolvedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@map("tire_issues")
+}
+
+
