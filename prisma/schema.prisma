@@ -63,22 +63,6 @@ enum TireIssueSeverity {
   CRITICAL
 }
 
-model Tenant {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  slug      String   @unique
-
-  // Relations
-  teams     Team[]
-  users     User[]
-
-  // Timestamps
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("tenants")
-}
-
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
@@ -89,8 +73,6 @@ model User {
   isActive  Boolean  @default(true)
 
   // Relations
-  tenantId       String
-  tenant         Tenant        @relation(fields: [tenantId], references: [id])
   teamId         String?
   team           Team?         @relation(fields: [teamId], references: [id])
 
@@ -112,8 +94,6 @@ model Team {
   name      String
 
   // Relations
-  tenantId  String
-  tenant    Tenant    @relation(fields: [tenantId], references: [id])
   members   User[]
   vehicles  Vehicle[]
   tireSets  TireSet[]
@@ -123,7 +103,7 @@ model Team {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([tenantId, name])
+  @@unique([name])
   @@map("teams")
 }
 
